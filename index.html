@@ -18,7 +18,7 @@ header{background:#123b63;color:#fff;padding:26px 0}header .wrap{padding-top:0;p
 <section class="pastebox">
 <h2>นำเข้าข้อมูลด้วยการ Paste JSON</h2><p>คัดลอก JSON Response จาก API แล้ววางในช่องนี้ รองรับโครงสร้าง data.organization_list และ meta_data</p>
 <textarea id="jsonInput" placeholder='วาง JSON ที่คัดลอกมา เช่น {"code":200,"data":{"organization_list":[...]}}'></textarea>
-<div class="paste-actions"><button id="importJson">แสดงข้อมูลจาก JSON</button><button class="secondary" id="clearJson">ล้างข้อมูล</button><button class="secondary" id="loadApi">โหลดจาก API</button></div>
+<div class="paste-actions"><button id="importJson">แสดงข้อมูลจาก JSON</button><button class="secondary" id="clearJson">ล้างข้อมูล</button><label>เรียงจาก API <select id="apiOrder"><option value="asc">น้อยไปมาก</option><option value="desc" selected>มากไปน้อย</option></select></label><button class="secondary" id="loadApi">โหลด API ทุกหน้า</button></div>
 </section>
 <div class="toolbar"><input id="search" type="search" placeholder="ค้นหารหัสหรือชื่อสถานศึกษา"><select id="district"><option value="">ทุกอำเภอ</option></select><label class="checkfilter"><input id="zeroOnly" type="checkbox"> Education ID = 0</label></div>
 <div id="status" class="status" role="status">พร้อมใช้งาน — วาง JSON แล้วกด “แสดงข้อมูลจาก JSON” หรือโหลดจาก API</div>
@@ -36,7 +36,7 @@ header{background:#123b63;color:#fff;padding:26px 0}header .wrap{padding-top:0;p
 <script>
 const API_BASE="https://edudashboard.id.th/api/v1/dashboard/area/summaries-by-organization";
 const params={affiliation_code:"10",province:"สงขลา",zone:"สพป",subzone:"สพป.สงขลา เขต 3",column:"education_id",order:"desc",limit:"50",school_only:"false"};
-let page=1,records=[],totalPages=1,source="JSON",sortKey="registered",sortDir="desc";
+let page=1,records=[],totalPages=1,source="JSON",sortKey="registered",sortDir="desc",pagesLoaded=0;
 const $=id=>document.getElementById(id),num=v=>Number(v??0).toLocaleString("th-TH");
 function extractPayload(obj){
  const root=obj?.data??obj;
@@ -64,15 +64,41 @@ function updateSummary(){
  render();
 }
 function importText(){
- try{const json=JSON.parse($("jsonInput").value.trim());const parsed=extractPayload(json);records=parsed.list;page=Number(parsed.meta.page??1)||1;totalPages=Number(parsed.meta.total_pages??parsed.meta.last_page??1)||1;source="JSON ที่วาง";updateSummary();$("page").textContent="หน้า "+page+(totalPages>1?" / "+totalPages:"");$("status").textContent="นำเข้าข้อมูลสำเร็จ · "+num(records.length)+" สถานศึกษา · แหล่งข้อมูล: "+source;}
+ try{const json=JSON.parse($("jsonInput").value.trim());const parsed=extractPayload(json);records=parsed.list;page=Number(parsed.meta.page??1)||1;totalPages=Number(parsed.meta.total_pages??parsed.meta.last_page??1)||1;source="JSON ที่วาง";updateSummary();pagesLoaded=1;$("page").textContent="ข้อมูลหน้า "+page+(totalPages>1?" / "+totalPages:"");$("status").textContent="นำเข้าข้อมูลสำเร็จ · "+num(records.length)+" รายการในหน้าที่วาง · แหล่งข้อมูล: "+source+" (หากต้องการภาพรวมทั้งหมด ให้กดโหลด API ทุกหน้า)";}
  catch(e){$("status").textContent="ไม่สามารถอ่าน JSON ได้: "+e.message;}
 }
 async function loadApi(){
- $("loadApi").disabled=true;$("status").textContent="กำลังเรียก API...";
- try{const query=new URLSearchParams({...params,page:"1"}),res=await fetch(API_BASE+"?"+query.toString(),{headers:{Accept:"application/json"}});if(!res.ok)throw new Error("HTTP "+res.status);const json=await res.json();const parsed=extractPayload(json);records=parsed.list;page=Number(parsed.meta.page??1)||1;totalPages=Number(parsed.meta.total_pages??1)||1;source="API";$("jsonInput").value=JSON.stringify(json,null,2);updateSummary();$("page").textContent="หน้า "+page+(totalPages>1?" / "+totalPages:"");$("status").textContent="โหลด API สำเร็จ · "+num(records.length)+" สถานศึกษา";}catch(e){$("status").textContent="โหลด API ไม่สำเร็จ: "+e.message+" — สามารถใช้วิธี Paste JSON แทนได้";}finally{$("loadApi").disabled=false;}
+ $("loadApi").disabled=true;
+ const order=$("apiOrder").value;
+ $("status").textContent="กำลังเรียก API และตรวจสอบจำนวนหน้าทั้งหมด...";
+ try{
+  const fetchPage=async p=>{
+   const query=new URLSearchParams({...params,order,page:String(p)});
+   const res=await fetch(API_BASE+"?"+query.toString(),{headers:{Accept:"application/json"}});
+   if(!res.ok)throw new Error("HTTP "+res.status+" (หน้า "+p+")");
+   const json=await res.json();
+   return {json,...extractPayload(json)};
+  };
+  const first=await fetchPage(1);
+  const total=Number(first.meta.total_pages??first.meta.last_page??1)||1;
+  let all=[...first.list];
+  for(let p=2;p<=total;p++){
+   $("status").textContent="กำลังโหลดข้อมูลหน้า "+p+" / "+total+"...";
+   const next=await fetchPage(p);
+   all=all.concat(next.list);
+  }
+  records=all;page=1;totalPages=total;pagesLoaded=total;source="API";
+  sortKey="registered";sortDir=order==="asc"?1:-1;
+  $("jsonInput").value=JSON.stringify(first.json,null,2);
+  updateSummary();
+  $("page").textContent="โหลดครบ "+total+" หน้า";
+  $("status").textContent="โหลด API สำเร็จครบทุกหน้า · "+num(records.length)+" รายการ · เรียง Education ID: "+(order==="asc"?"น้อยไปมาก":"มากไปน้อย");
+ }catch(e){
+  $("status").textContent="โหลด API ไม่สำเร็จ: "+e.message+" — สามารถใช้วิธี Paste JSON แทนได้";
+ }finally{$("loadApi").disabled=false;}
 }
 $("importJson").addEventListener("click",importText);$("clearJson").addEventListener("click",()=>{$("jsonInput").value="";$("status").textContent="ล้างช่อง JSON แล้ว";});
 $("loadApi").addEventListener("click",loadApi);$("search").addEventListener("input",render);$("district").addEventListener("change",render);$("zeroOnly").addEventListener("change",render);document.querySelectorAll("th[data-sort]").forEach(th=>th.addEventListener("click",()=>{if(sortKey===th.dataset.sort)sortDir*=-1;else{sortKey=th.dataset.sort;sortDir=["registered","target","percent"].includes(sortKey)?-1:1;}render();}));
-$("prev").addEventListener("click",()=>{if(page>1)$("status").textContent="ข้อมูลที่วางเป็นข้อมูลเฉพาะหน้าที่นำเข้า กรุณาวาง JSON ของหน้าก่อนหน้าเอง";});
-$("next").addEventListener("click",()=>{if(page<totalPages)$("status").textContent="ข้อมูลที่วางเป็นข้อมูลเฉพาะหน้าที่นำเข้า กรุณาวาง JSON ของหน้าถัดไปเอง";});
+$("prev").addEventListener("click",()=>{if(source==="API")$("status").textContent="โหลดข้อมูลจาก API ครบทุกหน้าแล้ว ไม่จำเป็นต้องเปลี่ยนหน้า";else if(page>1)$("status").textContent="ข้อมูลที่วางเป็นข้อมูลเฉพาะหน้าที่นำเข้า กรุณาวาง JSON ของหน้าก่อนหน้าเอง";});
+$("next").addEventListener("click",()=>{if(source==="API")$("status").textContent="โหลดข้อมูลจาก API ครบทุกหน้าแล้ว ไม่จำเป็นต้องเปลี่ยนหน้า";else if(page<totalPages)$("status").textContent="ข้อมูลที่วางเป็นข้อมูลเฉพาะหน้าที่นำเข้า กรุณาวาง JSON ของหน้าถัดไปเอง";});
 </script></body></html>
