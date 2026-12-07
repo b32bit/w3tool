@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#123b63"><title>EduPass Dashboard | สพป.สงขลา เขต 3</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#172b4d;background:#f4f7fb}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1180px;margin:auto;padding:28px 18px}
+header{background:#123b63;color:#fff;padding:26px 0}header .wrap{padding-top:0;padding-bottom:0}h1{font-size:clamp(1.35rem,3vw,2rem);margin:0 0 6px}header p{margin:0;color:#d8e7f5}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:22px 0}button{border:0;border-radius:9px;padding:10px 16px;background:#1769aa;color:#fff;font-weight:600;cursor:pointer}button:disabled{opacity:.6;cursor:wait}button.secondary{background:#e5edf5;color:#173b5e}input,select,textarea{padding:10px 12px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;font:inherit}#search{flex:1;min-width:220px}.checkfilter{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #cbd5e1;border-radius:9px;padding:9px 12px;white-space:nowrap}.checkfilter input{width:17px;height:17px;margin:0}.sortable{cursor:pointer;user-select:none}.sortable:hover{color:#1769aa}.sortmark{font-size:.75em;color:#1769aa;margin-left:4px}.status{padding:12px 14px;border-radius:9px;background:#e8eef6;color:#334e68;margin:12px 0;white-space:pre-wrap}
+.pastebox{background:#fff;border:1px solid #dbe4ee;border-radius:12px;padding:16px;margin:16px 0}.pastebox h2{font-size:1.05rem;margin:0 0 8px}.pastebox p{margin:0 0 10px;color:#64748b;font-size:.9rem}#jsonInput{width:100%;min-height:150px;font-family:ui-monospace,monospace;font-size:.85rem;resize:vertical}.paste-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}.card{background:white;border:1px solid #e2e8f0;border-radius:12px;padding:16px;box-shadow:0 2px 8px #102a4308}.card small{color:#64748b}.value{font-size:1.65rem;font-weight:750;margin-top:4px}
+.panel{background:white;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}.panelhead{padding:16px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:760px}th,td{padding:11px 13px;border-bottom:1px solid #edf1f5;text-align:left;font-size:.92rem}th{background:#f8fafc;color:#52657a;white-space:nowrap}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}tr:hover td{background:#f8fbff}.muted{color:#64748b}.pagination{display:flex;gap:10px;align-items:center;justify-content:flex-end;padding:14px}footer{color:#64748b;font-size:.85rem;margin:18px 0}
+@media(max-width:760px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.wrap{padding-left:12px;padding-right:12px}}
+</style></head>
+<body>
+<header><div class="wrap"><h1>EduPass Dashboard</h1><p>ติดตามข้อมูล Education ID · สพป.สงขลา เขต 3</p></div></header>
+<main class="wrap">
+<section class="pastebox">
+<h2>นำเข้าข้อมูลด้วยการ Paste JSON</h2><p>คัดลอก JSON Response จาก API แล้ววางในช่องนี้ รองรับโครงสร้าง data.organization_list และ meta_data</p>
+<textarea id="jsonInput" placeholder='วาง JSON ที่คัดลอกมา เช่น {"code":200,"data":{"organization_list":[...]}}'></textarea>
+<div class="paste-actions"><button id="importJson">แสดงข้อมูลจาก JSON</button><button class="secondary" id="clearJson">ล้างข้อมูล</button><label>เรียงจาก API <select id="apiOrder"><option value="asc">น้อยไปมาก</option><option value="desc" selected>มากไปน้อย</option></select></label><button class="secondary" id="loadApi">โหลด API ทุกหน้า</button></div>
+</section>
+<div class="toolbar"><input id="search" type="search" placeholder="ค้นหารหัสหรือชื่อสถานศึกษา"><select id="district"><option value="">ทุกอำเภอ</option></select><label class="checkfilter"><input id="zeroOnly" type="checkbox"> Education ID = 0</label></div>
+<div id="status" class="status" role="status">พร้อมใช้งาน — วาง JSON แล้วกด “แสดงข้อมูลจาก JSON” หรือโหลดจาก API</div>
+<section class="cards">
+<div class="card"><small>จำนวนสถานศึกษา</small><div class="value" id="count">—</div></div>
+<div class="card"><small>Education ID ลงทะเบียนแล้ว</small><div class="value" id="registered">—</div></div>
+<div class="card"><small>เป้าหมาย Education ID</small><div class="value" id="target">—</div></div>
+<div class="card"><small>ความคืบหน้า</small><div class="value" id="percent">—</div></div>
+</section>
+<section class="panel"><div class="panelhead"><strong>รายการสถานศึกษา</strong><span class="muted" id="shown">0 รายการ</span></div>
+<div class="tablewrap"><table><thead><tr><th class="sortable" data-sort="index">ลำดับ</th><th class="sortable" data-sort="code">รหัส</th><th class="sortable" data-sort="name">สถานศึกษา</th><th class="sortable" data-sort="district">อำเภอ</th><th class="num sortable" data-sort="registered">Education ID</th><th class="num sortable" data-sort="target">เป้าหมาย</th><th class="num sortable" data-sort="percent">ร้อยละ</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="muted">ยังไม่มีข้อมูล</td></tr></tbody></table></div>
+<div class="pagination"><button class="secondary" id="prev">ก่อนหน้า</button><span id="page">หน้า 1</span><button class="secondary" id="next">หน้าถัดไป</button></div></section>
+<footer>ข้อมูลจาก API หรือ JSON ที่ผู้ใช้วาง · ค่าลงทะเบียนใช้ edu_id.total_regis ตาม Response</footer>
+</main>
+<script>
+const API_BASE="https://edudashboard.id.th/api/v1/dashboard/area/summaries-by-organization";
+const params={affiliation_code:"10",province:"สงขลา",zone:"สพป",subzone:"สพป.สงขลา เขต 3",column:"education_id",order:"desc",limit:"50",school_only:"false"};
+let page=1,records=[],totalPages=1,source="JSON",sortKey="registered",sortDir="desc",pagesLoaded=0;
+const $=id=>document.getElementById(id),num=v=>Number(v??0).toLocaleString("th-TH");
+function extractPayload(obj){
+ const root=obj?.data??obj;
+ const list=root?.organization_list??root?.items??root?.results??root?.organizations??(Array.isArray(root)?root:null);
+ if(!Array.isArray(list))throw new Error("ไม่พบรายการสถานศึกษา (organization_list) ใน JSON");
+ return {list,meta:root?.meta_data??root?.pagination??obj?.meta_data??{}};
+}
+function metric(r){const x=r?.edu_id??r?.education_id??{};return {registered:Number(x.total_regis??x.registered??0)||0,target:Number(x.target_regis??x.target??0)||0,percent:Number(x.percent_regis??x.percent??0)||0};}
+function getDistrict(r){return r.district??r.amphoe??r.district_name??"—";}
+function escapeHtml(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function render(){
+ const q=$("search").value.trim().toLowerCase(),d=$("district").value;
+ const filtered=records.filter(r=>{const n=String(r.organization_name??r.name??"").toLowerCase(),c=String(r.organization_code??r.code??"").toLowerCase(),zero=$( "zeroOnly").checked;return(!q||n.includes(q)||c.includes(q))&&(!d||getDistrict(r)===d)&&(!zero||metric(r).registered===0);});
+ const valueFor=(r,k,i)=>({index:i,code:String(r.organization_code??r.code??""),name:String(r.organization_name??r.name??""),district:String(getDistrict(r)),registered:metric(r).registered,target:metric(r).target,percent:metric(r).percent||((metric(r).target?metric(r).registered/metric(r).target*100:0))})[k];
+ filtered.sort((a,b)=>{const av=valueFor(a,sortKey,records.indexOf(a)),bv=valueFor(b,sortKey,records.indexOf(b));const cmp=typeof av==="number"&&typeof bv==="number"?av-bv:String(av).localeCompare(String(bv),"th",{numeric:true,sensitivity:"base"});return cmp*sortDir;});
+ document.querySelectorAll("th[data-sort]").forEach(th=>{const active=th.dataset.sort===sortKey;th.innerHTML=th.textContent.replace(/[ ▲▼]$/,"")+(active?'<span class="sortmark">'+(sortDir===1?"▲":"▼")+'</span>':'');});
+ $("shown").textContent=num(filtered.length)+" รายการ";
+ $("rows").innerHTML=filtered.map((r,i)=>{const m=metric(r);return `<tr><td>${i+1}</td><td>${escapeHtml(r.organization_code??r.code??"—")}</td><td>${escapeHtml(r.organization_name??r.name??"—")}</td><td>${escapeHtml(getDistrict(r))}</td><td class="num">${num(m.registered)}</td><td class="num">${m.target?num(m.target):"—"}</td><td class="num">${m.percent?m.percent.toFixed(2)+"%":(m.target?(m.registered/m.target*100).toFixed(2)+"%":"—")}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">ไม่พบข้อมูล</td></tr>';
+}
+function updateSummary(){
+ const registered=records.reduce((s,r)=>s+metric(r).registered,0),target=records.reduce((s,r)=>s+metric(r).target,0);
+ $("count").textContent=num(records.length);$("registered").textContent=num(registered);$("target").textContent=target?num(target):"—";$("percent").textContent=target?(registered/target*100).toFixed(2)+"%":"—";
+ const districts=[...new Set(records.map(getDistrict).filter(x=>x!=="—"))].sort((a,b)=>a.localeCompare(b,"th"));
+ $("district").innerHTML='<option value="">ทุกอำเภอ</option>'+districts.map(x=>`<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join("");
+ render();
+}
+function importText(){
+ try{const json=JSON.parse($("jsonInput").value.trim());const parsed=extractPayload(json);records=parsed.list;page=Number(parsed.meta.page??1)||1;totalPages=Number(parsed.meta.total_pages??parsed.meta.last_page??1)||1;source="JSON ที่วาง";updateSummary();pagesLoaded=1;$("page").textContent="ข้อมูลหน้า "+page+(totalPages>1?" / "+totalPages:"");$("status").textContent="นำเข้าข้อมูลสำเร็จ · "+num(records.length)+" รายการในหน้าที่วาง · แหล่งข้อมูล: "+source+" (หากต้องการภาพรวมทั้งหมด ให้กดโหลด API ทุกหน้า)";}
+ catch(e){$("status").textContent="ไม่สามารถอ่าน JSON ได้: "+e.message;}
+}
+async function loadApi(){
+ $("loadApi").disabled=true;
+ const order=$("apiOrder").value;
+ $("status").textContent="กำลังเรียก API และตรวจสอบจำนวนหน้าทั้งหมด...";
+ try{
+  const fetchPage=async p=>{
+   const query=new URLSearchParams({...params,order,page:String(p)});
+   const res=await fetch(API_BASE+"?"+query.toString(),{headers:{Accept:"application/json"}});
+   if(!res.ok)throw new Error("HTTP "+res.status+" (หน้า "+p+")");
+   const json=await res.json();
+   return {json,...extractPayload(json)};
+  };
+  const first=await fetchPage(1);
+  const total=Number(first.meta.total_pages??first.meta.last_page??1)||1;
+  let all=[...first.list];
+  for(let p=2;p<=total;p++){
+   $("status").textContent="กำลังโหลดข้อมูลหน้า "+p+" / "+total+"...";
+   const next=await fetchPage(p);
+   all=all.concat(next.list);
+  }
+  records=all;page=1;totalPages=total;pagesLoaded=total;source="API";
+  sortKey="registered";sortDir=order==="asc"?1:-1;
+  $("jsonInput").value=JSON.stringify(first.json,null,2);
+  updateSummary();
+  $("page").textContent="โหลดครบ "+total+" หน้า";
+  $("status").textContent="โหลด API สำเร็จครบทุกหน้า · "+num(records.length)+" รายการ · เรียง Education ID: "+(order==="asc"?"น้อยไปมาก":"มากไปน้อย");
+ }catch(e){
+  $("status").textContent="โหลด API ไม่สำเร็จ: "+e.message+" — สามารถใช้วิธี Paste JSON แทนได้";
+ }finally{$("loadApi").disabled=false;}
+}
+$("importJson").addEventListener("click",importText);$("clearJson").addEventListener("click",()=>{$("jsonInput").value="";$("status").textContent="ล้างช่อง JSON แล้ว";});
+$("loadApi").addEventListener("click",loadApi);$("search").addEventListener("input",render);$("district").addEventListener("change",render);$("zeroOnly").addEventListener("change",render);document.querySelectorAll("th[data-sort]").forEach(th=>th.addEventListener("click",()=>{if(sortKey===th.dataset.sort)sortDir*=-1;else{sortKey=th.dataset.sort;sortDir=["registered","target","percent"].includes(sortKey)?-1:1;}render();}));
+$("prev").addEventListener("click",()=>{if(source==="API")$("status").textContent="โหลดข้อมูลจาก API ครบทุกหน้าแล้ว ไม่จำเป็นต้องเปลี่ยนหน้า";else if(page>1)$("status").textContent="ข้อมูลที่วางเป็นข้อมูลเฉพาะหน้าที่นำเข้า กรุณาวาง JSON ของหน้าก่อนหน้าเอง";});
+$("next").addEventListener("click",()=>{if(source==="API")$("status").textContent="โหลดข้อมูลจาก API ครบทุกหน้าแล้ว ไม่จำเป็นต้องเปลี่ยนหน้า";else if(page<totalPages)$("status").textContent="ข้อมูลที่วางเป็นข้อมูลเฉพาะหน้าที่นำเข้า กรุณาวาง JSON ของหน้าถัดไปเอง";});
+</script></body></html>
