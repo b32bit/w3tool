@@ -21,7 +21,7 @@ header{background:#123b63;color:#fff;padding:20px 0 26px}header .wrap{padding-to
 <textarea id="jsonInput" placeholder='วาง JSON ที่คัดลอกมา เช่น {"code":200,"data":{"organization_list":[...]}}'></textarea>
 <div class="paste-actions"><button id="importJson">แสดงข้อมูลจาก JSON</button><button class="secondary" id="clearJson">ล้างข้อมูล</button><label>เรียงจาก API <select id="apiOrder"><option value="asc">น้อยไปมาก</option><option value="desc" selected>มากไปน้อย</option></select></label></div>
 </section>
-<div class="toolbar"><input id="search" type="search" placeholder="ค้นหารหัสหรือชื่อสถานศึกษา"><select id="district"><option value="">ทุกอำเภอ</option></select><label class="checkfilter"><input id="zeroOnly" type="checkbox"> Education ID = 0</label></div>
+<div class="toolbar"><input id="search" type="search" placeholder="ค้นหารหัสหรือชื่อสถานศึกษา"><select id="district"><option value="">ทุกอำเภอ</option></select><label class="checkfilter"><input id="statusOnly" type="checkbox"> status: ยังไม่ได้ลงทะเบียน</label></div>
 <div id="status" class="status" role="status">พร้อมใช้งาน — วาง JSON แล้วกด “แสดงข้อมูลจาก JSON” หรือโหลดจาก API</div>
 <section class="cards">
 <div class="card"><small>จำนวนสถานศึกษา</small><div class="value" id="count">—</div></div>
@@ -30,7 +30,7 @@ header{background:#123b63;color:#fff;padding:20px 0 26px}header .wrap{padding-to
 <div class="card"><small>ความคืบหน้า</small><div class="value" id="percent">—</div></div>
 </section>
 <section class="panel"><div class="panelhead"><strong>รายการสถานศึกษา</strong><span class="muted" id="shown">0 รายการ</span></div>
-<div class="tablewrap"><table><thead><tr><th class="sortable" data-sort="index">ลำดับ</th><th class="sortable" data-sort="code">รหัส</th><th class="sortable" data-sort="name">สถานศึกษา</th><th class="sortable" data-sort="district">อำเภอ</th><th class="num sortable" data-sort="registered">Education ID</th><th class="num sortable" data-sort="target">เป้าหมาย</th><th class="num sortable" data-sort="percent">ร้อยละ</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="muted">ยังไม่มีข้อมูล</td></tr></tbody></table></div>
+<div class="tablewrap"><table><thead><tr><th class="sortable" data-sort="index">ลำดับ</th><th class="sortable" data-sort="code">รหัส</th><th class="sortable" data-sort="name">สถานศึกษา</th><th class="sortable" data-sort="district">อำเภอ</th><th class="sortable" data-sort="status">สถานะ</th><th class="num sortable" data-sort="registered">Education ID</th><th class="num sortable" data-sort="target">เป้าหมาย</th><th class="num sortable" data-sort="percent">ร้อยละ</th></tr></thead><tbody id="rows"><tr><td colspan="8" class="muted">ยังไม่มีข้อมูล</td></tr></tbody></table></div>
 <div class="pagination"><button class="secondary" id="prev">ก่อนหน้า</button><span id="page">หน้า 1</span><button class="secondary" id="next">หน้าถัดไป</button></div></section>\n<section class="noticebox"><h2>ข้อความสำหรับแจ้งโรงเรียนผ่านแอป Chat</h2><p>ข้อความจะปรับรายชื่อและจำนวนโรงเรียนตามผลการค้นหาและตัวกรองปัจจุบัน</p><textarea id="noticeText" readonly aria-label="ข้อความแจ้งโรงเรียน"></textarea><div class="notice-actions"><span class="muted" id="noticeCount">0 โรงเรียน</span><button id="copyNotice" type="button">คัดลอกข้อความ</button></div></section>
 <footer>ข้อมูลจาก API หรือ JSON ที่ผู้ใช้วาง · ค่าลงทะเบียนใช้ edu_id.total_regis ตาม Response</footer>
 </main>
@@ -46,7 +46,7 @@ function extractPayload(obj){
  return {list,meta:root?.meta_data??root?.pagination??obj?.meta_data??{}};
 }
 function metric(r){const x=r?.edu_id??r?.education_id??{};return {registered:Number(x.total_regis??x.registered??0)||0,target:Number(x.target_regis??x.target??0)||0,percent:Number(x.percent_regis??x.percent??0)||0};}
-function getDistrict(r){return r.district??r.amphoe??r.district_name??"—";}
+function getDistrict(r){return r.district??r.amphoe??r.district_name??"—";}\nfunction getStatus(r){return String(r.status??"");}
 function escapeHtml(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function buildNotice(list){
  const names=list.map(r=>(r.organization_name??r.name??"ไม่ระบุชื่อสถานศึกษา")+" ("+getDistrict(r)+")");
@@ -58,12 +58,12 @@ function buildNotice(list){
 }
 function render(){
  const q=$("search").value.trim().toLowerCase(),d=$("district").value;
- const filtered=records.filter(r=>{const n=String(r.organization_name??r.name??"").toLowerCase(),c=String(r.organization_code??r.code??"").toLowerCase(),zero=$( "zeroOnly").checked;return(!q||n.includes(q)||c.includes(q))&&(!d||getDistrict(r)===d)&&(!zero||metric(r).registered===0);});
- const valueFor=(r,k,i)=>({index:i,code:String(r.organization_code??r.code??""),name:String(r.organization_name??r.name??""),district:String(getDistrict(r)),registered:metric(r).registered,target:metric(r).target,percent:metric(r).percent||((metric(r).target?metric(r).registered/metric(r).target*100:0))})[k];
+ const filtered=records.filter(r=>{const n=String(r.organization_name??r.name??"").toLowerCase(),c=String(r.organization_code??r.code??"").toLowerCase(),pending=$("statusOnly").checked;return(!q||n.includes(q)||c.includes(q))&&(!d||getDistrict(r)===d)&&(!pending||getStatus(r)==="ยังไม่ได้ลงทะเบียน");});
+ const valueFor=(r,k,i)=>({index:i,code:String(r.organization_code??r.code??""),name:String(r.organization_name??r.name??""),district:String(getDistrict(r)),status:getStatus(r),registered:metric(r).registered,target:metric(r).target,percent:metric(r).percent||((metric(r).target?metric(r).registered/metric(r).target*100:0))})[k];
  filtered.sort((a,b)=>{const av=valueFor(a,sortKey,records.indexOf(a)),bv=valueFor(b,sortKey,records.indexOf(b));const cmp=typeof av==="number"&&typeof bv==="number"?av-bv:String(av).localeCompare(String(bv),"th",{numeric:true,sensitivity:"base"});return cmp*sortDir;});
  document.querySelectorAll("th[data-sort]").forEach(th=>{const active=th.dataset.sort===sortKey;th.innerHTML=th.textContent.replace(/[ ▲▼]$/,"")+(active?'<span class="sortmark">'+(sortDir===1?"▲":"▼")+'</span>':'');});
  $("shown").textContent=num(filtered.length)+" รายการ";$("noticeText").value=buildNotice(filtered);$("noticeCount").textContent=num(filtered.length)+" โรงเรียน";
- $("rows").innerHTML=filtered.map((r,i)=>{const m=metric(r);return `<tr><td>${i+1}</td><td>${escapeHtml(r.organization_code??r.code??"—")}</td><td>${escapeHtml(r.organization_name??r.name??"—")}</td><td>${escapeHtml(getDistrict(r))}</td><td class="num">${num(m.registered)}</td><td class="num">${m.target?num(m.target):"—"}</td><td class="num">${m.percent?m.percent.toFixed(2)+"%":(m.target?(m.registered/m.target*100).toFixed(2)+"%":"—")}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">ไม่พบข้อมูล</td></tr>';
+ $("rows").innerHTML=filtered.map((r,i)=>{const m=metric(r);return `<tr><td>${i+1}</td><td>${escapeHtml(r.organization_code??r.code??"—")}</td><td>${escapeHtml(r.organization_name??r.name??"—")}</td><td>${escapeHtml(getDistrict(r))}</td><td>${escapeHtml(getStatus(r)||"—")}</td><td class="num">${num(m.registered)}</td><td class="num">${m.target?num(m.target):"—"}</td><td class="num">${m.percent?m.percent.toFixed(2)+"%":(m.target?(m.registered/m.target*100).toFixed(2)+"%":"—")}</td></tr>`;}).join("")||'<tr><td colspan="8" class="muted">ไม่พบข้อมูล</td></tr>';
 }
 function updateSummary(){
  const registered=records.reduce((s,r)=>s+metric(r).registered,0),target=records.reduce((s,r)=>s+metric(r).target,0);
@@ -109,7 +109,7 @@ async function loadApi(){
 $("togglePaste").addEventListener("click",()=>{const box=$("pasteBox"),opening=box.hidden;box.hidden=!opening;$("togglePaste").textContent=opening?"ซ่อนส่วน Paste JSON":"แสดงส่วน Paste JSON";$("togglePaste").setAttribute("aria-expanded",String(opening));});
 $("copyNotice").addEventListener("click",async()=>{const text=$("noticeText").value;try{await navigator.clipboard.writeText(text);}catch(e){$("noticeText").focus();$("noticeText").select();document.execCommand("copy");} $("copyNotice").textContent="คัดลอกแล้ว";setTimeout(()=>$("copyNotice").textContent="คัดลอกข้อความ",1800);});
 $("importJson").addEventListener("click",importText);$("clearJson").addEventListener("click",()=>{$("jsonInput").value="";$("status").textContent="ล้างช่อง JSON แล้ว";});
-$("loadApi").addEventListener("click",loadApi);$("search").addEventListener("input",render);$("district").addEventListener("change",render);$("zeroOnly").addEventListener("change",render);document.querySelectorAll("th[data-sort]").forEach(th=>th.addEventListener("click",()=>{if(sortKey===th.dataset.sort)sortDir*=-1;else{sortKey=th.dataset.sort;sortDir=["registered","target","percent"].includes(sortKey)?-1:1;}render();}));
+$("loadApi").addEventListener("click",loadApi);$("search").addEventListener("input",render);$("district").addEventListener("change",render);$("statusOnly").addEventListener("change",render);document.querySelectorAll("th[data-sort]").forEach(th=>th.addEventListener("click",()=>{if(sortKey===th.dataset.sort)sortDir*=-1;else{sortKey=th.dataset.sort;sortDir=["registered","target","percent"].includes(sortKey)?-1:1;}render();}));
 $("prev").addEventListener("click",()=>{if(source==="API")$("status").textContent="โหลดข้อมูลจาก API ครบทุกหน้าแล้ว ไม่จำเป็นต้องเปลี่ยนหน้า";else if(page>1)$("status").textContent="ข้อมูลที่วางเป็นข้อมูลเฉพาะหน้าที่นำเข้า กรุณาวาง JSON ของหน้าก่อนหน้าเอง";});
 $("next").addEventListener("click",()=>{if(source==="API")$("status").textContent="โหลดข้อมูลจาก API ครบทุกหน้าแล้ว ไม่จำเป็นต้องเปลี่ยนหน้า";else if(page<totalPages)$("status").textContent="ข้อมูลที่วางเป็นข้อมูลเฉพาะหน้าที่นำเข้า กรุณาวาง JSON ของหน้าถัดไปเอง";});
 </script></body></html>
